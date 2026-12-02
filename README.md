@@ -40,14 +40,14 @@ A fresh install runs `start` with nothing else, so the API is up but serves no m
 **One model, no file.** Set **Post Arguments** to:
 
 ```
-start --model lmstudio-community/Qwen3-8B-GGUF:'*Q4_K_M.gguf' --loader llama_server --usecase generate
+start --model lmstudio-community/Qwen3-8B-GGUF:'*Q4_K_M.gguf' --model.loader llama_server --model.usecase generate
 ```
 
-On the GPU template, add `--num-gpus 1` to the end of that line, otherwise the model runs on the CPU.
+On the GPU template, add `--model.num-gpus 1` to the end of that line, otherwise the model runs on the CPU.
 
-The weights download into the Model Cache on first start, so the first start takes a while; watch the container log. Every `--model` flag maps to a `models.yaml` key, and any config key can be set the same way, e.g. `--llama-server-config.n-ctx 8192`. The flag reference is in [docs/model-configuration.md](https://github.com/modelship-ai/modelship/blob/main/docs/model-configuration.md).
+The weights download into the Model Cache on first start, so the first start takes a while; watch the container log. The `--model.<key>` flags after a `--model` set that model's `models.yaml` keys, at any depth, e.g. `--model.llama-server-config.n-ctx 8192`. Repeat `--model`, each followed by its own flags, to run several models. These flags need modelship 0.12.0 or newer. The flag reference is in [docs/model-configuration.md](https://github.com/modelship-ai/modelship/blob/main/docs/model-configuration.md).
 
-**Several models, from a file.** Create `models.yaml` in the **Config Folder** (default `/mnt/user/appdata/modelship/config/`), then set **Post Arguments** to:
+**From a file.** Create `models.yaml` in the **Config Folder** (default `/mnt/user/appdata/modelship/config/`), then set **Post Arguments** to:
 
 ```
 start --config /modelship/config/models.yaml
@@ -81,13 +81,28 @@ This template keeps the Config surface intentionally small — enough to get a w
 
 - **Always visible**: API port, config folder (optional), model cache path, `HF_TOKEN`.
 - **Advanced**: metrics port + toggle, `MSHIP_LOG_LEVEL`, and (GPU template only) `NVIDIA_VISIBLE_DEVICES`/`NVIDIA_DRIVER_CAPABILITIES`.
-- **Not exposed** (production/multi-node knobs that don't matter for a single Unraid container — defaults are fine, and you can still add any of these manually as extra Variables if you need them): gateway name/replicas/concurrency, state store, OpenTelemetry export, syslog log target/format, joining worker nodes, Ray session pruning, preflight toggle, request body size limit, Ray head CPU/GPU pinning, Ray dashboard. The speech and image backends (sherpa-onnx for Kokoro TTS, whisper.cpp for speech-to-text, stable-diffusion.cpp) are built into both images and need no container-level config at all — your model config picks one per model.
+- **Not exposed** (production/multi-node knobs that don't matter for a single Unraid container — defaults are fine, and you can still add any of these manually as extra Variables if you need them): gateway name/replicas/concurrency, state store, OpenTelemetry export, syslog log target/format, joining worker nodes, Ray session pruning, request body size limit, Ray head CPU/GPU pinning, Ray dashboard. The speech and image backends (sherpa-onnx for Kokoro TTS, whisper.cpp for speech-to-text, stable-diffusion.cpp) are built into both images and need no container-level config at all — your model config picks one per model.
 
 ## No authentication
 
 modelship does not authenticate callers: there are no API keys, and anyone who can reach the API port can use it. Keep it on a trusted network, or put an authenticating reverse proxy in front before exposing it further. (Earlier templates offered a `MSHIP_API_KEYS` variable; modelship no longer reads it, so delete it from an existing container.)
 
-## Troubleshooting: container exits with `usage: mship {bootstrap,start,join,deploy,info}`
+## Troubleshooting: `unrecognized arguments` after updating to 0.12.0
+
+modelship 0.12.0 renamed the model flags. A container whose **Post Arguments** use the old ones exits with `mship start: error: unrecognized arguments: --loader …`. Updating the image doesn't change your saved Post Arguments, so edit the container → toggle **Advanced View** and put `model.` in front of every model setting, after the `--model` it belongs to:
+
+| Up to 0.11.0 | From 0.12.0 |
+| --- | --- |
+| `--loader llama_server` | `--model.loader llama_server` |
+| `--usecase generate` | `--model.usecase generate` |
+| `--num-gpus 1` | `--model.num-gpus 1` |
+| `--name qwen` | `--model.name qwen` |
+| `--llama-server-config.n-ctx 8192` | `--model.llama-server-config.n-ctx 8192` |
+| `--no-preflight` | `--model.preflight false`, on each model |
+
+`--model <ref>` and `--config <path>` are unchanged. If you added an `MSHIP_PREFLIGHT` variable, delete it: modelship no longer reads it. Set `preflight: false` on each model instead.
+
+## Troubleshooting: container exits with `usage: mship {bootstrap,start,join,deploy,stop,info}`
 
 The image's entrypoint is the `mship` CLI with no default subcommand, so the container needs `start` passed to it. Both templates set this in **Post Arguments**:
 
