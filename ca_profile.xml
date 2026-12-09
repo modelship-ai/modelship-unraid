@@ -2,7 +2,7 @@
   <Profile>
     Unraid Docker templates for [modelship](https://github.com/modelship-ai/modelship) — a self-hosted, OpenAI-compatible inference server (chat/reasoning, embeddings, STT, TTS, image generation) built on Ray Serve, with pluggable vLLM / llama.cpp / Diffusers backends.
 
-    Two templates are provided: `modelship` (GPU, requires the NVIDIA Driver plugin and Container Toolkit) and `modelship-cpu` (CPU-only, works on any box). See the [README](https://github.com/modelship-ai/modelship-unraid#gpu-vs-cpu-only) for which one to pick and how to configure `models.yaml` before first start.
+    Three templates are provided: `modelship-cuda` (NVIDIA GPU, requires the NVIDIA Driver plugin and Container Toolkit), `modelship-vulkan` (AMD or Intel GPU, needs the GPU's kernel driver loaded so /dev/dri exists) and `modelship-cpu` (CPU-only, works on any box). See the [README](https://github.com/modelship-ai/modelship-unraid#gpu-vs-cpu-only) for which one to pick and how to configure `models.yaml` before first start.
 
     For support, please open an issue on the [modelship-unraid GitHub repo](https://github.com/modelship-ai/modelship-unraid/issues).
   </Profile>
