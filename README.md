@@ -1,61 +1,53 @@
 # modelship-unraid
 
-Unraid Docker template for [modelship](https://github.com/modelship-ai/modelship) — a self-hosted, OpenAI-compatible inference server (chat/reasoning, embeddings, STT, TTS, image generation) built on Ray Serve, with pluggable vLLM / llama.cpp / Diffusers backends.
+Unraid Docker templates for [modelship](https://github.com/modelship-ai/modelship), a self-hosted, OpenAI-compatible inference server: chat and reasoning models, embeddings, speech-to-text, text-to-speech and image generation.
 
-This repo just holds the template XML — the application itself lives in the main [modelship](https://github.com/modelship-ai/modelship) repo.
+This repo holds only the template XML files. The application lives in the [modelship](https://github.com/modelship-ai/modelship) repo.
 
-## Installing
+## 1. Pick a template
 
-Unraid removed the OS-level "Template Repositories" setting in 6.10.0 (per Squid, the Community Applications plugin developer: *"The Template Repositories section of the OS is now removed in 6.10.0+. It is not coming back."*). There is no field anywhere where you paste this repo's URL and its template just shows up — that mechanism doesn't exist anymore. Instead, install the template file itself, manually, using one of these:
+| Template | Image | For |
+| --- | --- | --- |
+| `modelship-cuda` | `ghcr.io/modelship-ai/modelship:latest-cuda` | NVIDIA GPU. Needs the NVIDIA Driver plugin and NVIDIA Container Toolkit on Unraid. |
+| `modelship-vulkan` | `ghcr.io/modelship-ai/modelship:latest-vulkan` | AMD or Intel GPU. The GPU's driver must be loaded on the host so `/dev/dri` exists, for example through the Radeon TOP or Intel GPU TOP plugin. llama.cpp and stable-diffusion.cpp run on the GPU; vLLM and Diffusers don't. |
+| `modelship-cpu` | `ghcr.io/modelship-ai/modelship:latest-cpu` | Any box, no GPU. |
 
-There are three separate templates — grab whichever variant(s) you want (see [GPU vs CPU-only](#gpu-vs-cpu-only) below):
+Don't use the plain `:latest` image: it is the thin coordinator image and has no compute.
 
-- NVIDIA GPU: `https://raw.githubusercontent.com/modelship-ai/modelship-unraid/main/templates/modelship-cuda.xml`
-- AMD or Intel GPU: `https://raw.githubusercontent.com/modelship-ai/modelship-unraid/main/templates/modelship-vulkan.xml`
-- CPU-only: `https://raw.githubusercontent.com/modelship-ai/modelship-unraid/main/templates/modelship-cpu.xml`
+## 2. Install the template
 
-**Option A — plain Docker (no plugin needed):**
+Unraid has no field for a template repository URL any more, so you copy the XML file onto the box yourself. The files are at `https://raw.githubusercontent.com/modelship-ai/modelship-unraid/main/templates/<template>.xml`.
 
-1. Save the XML file(s) into `/boot/config/plugins/dockerMan/templates-user/` on your Unraid box (Unraid's built-in File Manager, or `wget` over SSH into that folder) — keep the filenames as-is.
-2. Docker tab → **Add Container** → **Template** dropdown → `modelship-cuda`, `modelship-vulkan` and/or `modelship-cpu` are now listed.
+**Plain Docker:** save the file into `/boot/config/plugins/dockerMan/templates-user/` (keep its name), then open the Docker tab → **Add Container** → pick the template from the **Template** dropdown.
 
-**Option B — Community Applications "Private" templates (if you have the CA plugin):**
+**Community Applications:** save it into `/boot/config/plugins/community.applications/private/<your-username>/` instead. It then shows up under Apps, tagged "Private".
 
-Save the same XML file(s) instead to `/boot/config/plugins/community.applications/private/<your-username>/`. They'll show up under Apps → search, tagged "Private" — same manual copy, just a bit more integrated with the CA browsing UI.
+Both are local to your box. Plain Docker is the simpler of the two and the one to use if you edit the container later (see [Troubleshooting](#troubleshooting)).
 
-Either way this is local to your box only — it does **not** make the template discoverable by other Unraid users. That requires submitting this repo through the official [Community Apps portal](https://ca.unraid.net/submit), which is a separate, out-of-scope step from this repo.
+## 3. Choose your models
 
-## GPU vs CPU-only
+A fresh install runs `start` and nothing else. The API is up but serves no models: `curl http://<unraid-ip>:8000/modelship/v1/models` returns an empty list. You add models in **Post Arguments** (edit the container, toggle **Advanced View**), either on the command line or from a file.
 
-There are three separate templates, so the right one is picked directly from the Add Container Template dropdown — no post-install editing needed:
-
-- **`modelship-cuda`** — GPU image (`ghcr.io/modelship-ai/modelship:latest-cuda`), needs the NVIDIA Driver plugin and NVIDIA Container Toolkit set up on your Unraid box. `Extra Parameters` includes `--runtime=nvidia`. (Plain `:latest`, with no suffix, is modelship's thin control/coordinator image — no torch/vllm — and will report 0 GPU/CPU capacity; don't use it for this template.)
-- **`modelship-vulkan`** — AMD or Intel GPU image (`ghcr.io/modelship-ai/modelship:latest-vulkan`, amd64 or arm64): llama.cpp and stable-diffusion.cpp run on the GPU through Mesa's Vulkan drivers, and everything the CPU image runs works too (no vLLM or Diffusers on the GPU). `Extra Parameters` includes `--device=/dev/dri`, which passes the host's GPUs in; the container joins the group that owns them, so nothing else is needed. The GPU's kernel driver must be loaded on the Unraid host so that `/dev/dri` exists (for example through the Radeon TOP or Intel GPU TOP plugin), or Docker refuses to create the container. An NVIDIA GPU uses `modelship-cuda` instead.
-- **`modelship-cpu`** — CPU-only image (`ghcr.io/modelship-ai/modelship:latest-cpu`), works on any box (amd64 or arm64, including Apple Silicon hosts), no GPU or NVIDIA Container Toolkit needed. `Extra Parameters` has no `--runtime=nvidia`, and the `NVIDIA_VISIBLE_DEVICES`/`NVIDIA_DRIVER_CAPABILITIES` variables are dropped entirely.
-
-**Why separate templates instead of one with a tag picker:** Unraid templates do support a `<Branch>`/tag-selector mechanism for offering multiple image tags from one template, but it only swaps the image tag — it can't conditionally change `Extra Parameters` or hide/show variables based on which tag is picked. `--runtime=nvidia` is a Docker *container-creation* flag, not something the image itself controls: it tells the Docker daemon to use a runtime named `nvidia`, which only exists if the NVIDIA Container Toolkit registered it. Without that toolkit, Docker refuses to even create the container (`unknown or invalid runtime name: nvidia`) — regardless of which image tag you picked. A single tag-picker template would need everyone selecting the CPU tag to also remember to manually delete `--runtime=nvidia` from Extra Parameters first, or the "CPU-only, no GPU needed" install would break immediately. `--device=/dev/dri` has the same problem on a host without a GPU driver. Separate templates avoid that footgun entirely — each one's `Extra Parameters` is correct by default for its own hardware target.
-
-## Deploying models
-
-A fresh install runs `start` with nothing else, so the API is up but serves no models: `curl http://<unraid-ip>:8000/modelship/v1/models` returns an empty list. You choose the models in **Post Arguments** (edit the container → toggle **Advanced View**).
-
-**One model, no file.** Set **Post Arguments** to:
+### On the command line
 
 ```
 start --model lmstudio-community/Qwen3-8B-GGUF:'*Q4_K_M.gguf' --model.loader llama_server --model.usecase generate
 ```
 
-On the `modelship-cuda` or `modelship-vulkan` template, add `--model.num-gpus 1` to the end of that line, otherwise the model runs on the CPU.
+- On `modelship-cuda` and `modelship-vulkan`, add `--model.num-gpus 1` to the end, or the model runs on the CPU.
+- Each `--model.<key>` flag sets a key of the model before it, at any depth, for example `--model.llama-server-config.n-ctx 8192`.
+- Repeat `--model`, each with its own flags, to run several models.
+- The weights download into the Model Cache on first start, so the first start is slow. Watch the container log.
 
-The weights download into the Model Cache on first start, so the first start takes a while; watch the container log. The `--model.<key>` flags after a `--model` set that model's `models.yaml` keys, at any depth, e.g. `--model.llama-server-config.n-ctx 8192`. Repeat `--model`, each followed by its own flags, to run several models. These flags need modelship 0.12.0 or newer. The flag reference is in [docs/model-configuration.md](https://github.com/modelship-ai/modelship/blob/main/docs/model-configuration.md).
+### From a file
 
-**From a file.** Create `models.yaml` in the **Config Folder** (default `/mnt/user/appdata/modelship/config/`), then set **Post Arguments** to:
+Put `models.yaml` in the **Config Folder** (default `/mnt/user/appdata/modelship/config/`) and set **Post Arguments** to:
 
 ```
 start --config /modelship/config/models.yaml
 ```
 
-The same model as above, as a file:
+The same model as a file:
 
 ```yaml
 models:
@@ -66,80 +58,62 @@ models:
     num_gpus: 1   # GPU templates only
 ```
 
-For GPU models (vLLM, Diffusers), multi-model stacks, and the full config reference, see [docs/model-configuration.md](https://github.com/modelship-ai/modelship/blob/main/docs/model-configuration.md) and the ready-made examples in [config/examples/](https://github.com/modelship-ai/modelship/tree/main/config/examples).
+`--model` and `--config` can't be mixed. The full reference is [docs/model-configuration.md](https://github.com/modelship-ai/modelship/blob/main/docs/model-configuration.md), and [config/examples/](https://github.com/modelship-ai/modelship/tree/main/config/examples) has working files for every backend.
 
-## `--shm-size` — read this before raising it
+## Secrets
 
-`--shm-size` (in **Extra Parameters**) is shared memory Ray uses to pass data between models fast. The template's default is `8g`.
+A config never holds a token. A model's MCP server refers to one by name, `authorization: {secret: ha_mcp_token}`, and the value goes in `secrets.yaml` in the Config Folder:
 
-There's no universal "correct" number — it scales with your box's RAM and what you're running:
+```yaml
+# /mnt/user/appdata/modelship/config/secrets.yaml
+ha_mcp_token: "<token>"
+```
 
-- Bigger/more models, or a GPU stack → raise `--shm-size` to roughly 30% of the RAM you want to give modelship.
-- Small Unraid boxes with little free RAM → keep it low; setting it far above what the host actually has doesn't cause problems immediately (the tmpfs is lazily backed), but if Ray/vLLM actually try to use that much, you'll hit real out-of-memory pressure instead of a clean startup error.
+The template's `MSHIP_SECRETS_FILE` already points at that file. Quote a value that YAML could read as a number. The file is read again whenever it changes, so adding a secret needs no restart. A deploy that names a secret the file lacks fails with `unknown secret`.
 
-## What's exposed vs not
+Needs modelship 0.13.0 or newer. If you installed the template before that, add the variable to your container yourself: `MSHIP_SECRETS_FILE=/modelship/config/secrets.yaml`.
 
-This template keeps the Config surface intentionally small — enough to get a working single-container deployment without needing to understand Ray, state stores, or gateway replicas:
+## Settings
 
-- **Always visible**: API port, config folder (optional), model cache path, `HF_TOKEN`.
-- **Advanced**: metrics port + toggle, `MSHIP_LOG_LEVEL`, and (`modelship-cuda` only) `NVIDIA_VISIBLE_DEVICES`/`NVIDIA_DRIVER_CAPABILITIES`.
-- **Not exposed** (production/multi-node knobs that don't matter for a single Unraid container — defaults are fine, and you can still add any of these manually as extra Variables if you need them): gateway name/replicas/concurrency, state store, OpenTelemetry export, syslog log target/format, joining worker nodes, Ray session pruning, request body size limit, Ray head CPU/GPU pinning, Ray dashboard. The speech and image backends (sherpa-onnx for Kokoro TTS, whisper.cpp for speech-to-text, stable-diffusion.cpp) are built into every image and need no container-level config at all — your model config picks one per model.
+| Setting | Shown | What it does |
+| --- | --- | --- |
+| WebUI Port (8000) | always | The OpenAI-compatible API. |
+| Config Folder | always | Holds `models.yaml` and `secrets.yaml`. Optional. |
+| Model Cache | always | Downloaded weights. Keep it outside the container so they survive updates. |
+| `HF_TOKEN` | always | Only for gated Hugging Face models. |
+| Metrics Port (8079), `MSHIP_METRICS` | advanced | Prometheus metrics. |
+| `MSHIP_LOG_LEVEL` | advanced | `TRACE`, `DEBUG`, `INFO` or `WARNING`. |
+| `MSHIP_SECRETS_FILE` | advanced | Path of the secrets file, see [Secrets](#secrets). |
+| `NVIDIA_VISIBLE_DEVICES`, `NVIDIA_DRIVER_CAPABILITIES` | advanced, `cuda` only | Which GPUs the container sees. |
+
+Cluster options (gateway name, state store, worker nodes, tracing, dashboard and so on) are left out because a single container doesn't need them. You can add any of them as an extra Variable.
+
+### Shared memory
+
+**Extra Parameters** sets `--shm-size=8g`, the memory Ray uses to pass data between models. For bigger or more models, raise it to about 30% of the RAM you want modelship to have. On a box with little free RAM, keep it low: a value far above what the host has isn't an error at start, but real use of it ends in an out-of-memory kill.
 
 ## No authentication
 
-modelship does not authenticate callers: there are no API keys, and anyone who can reach the API port can use it. Keep it on a trusted network, or put an authenticating reverse proxy in front before exposing it further. (Earlier templates offered a `MSHIP_API_KEYS` variable; modelship no longer reads it, so delete it from an existing container.)
+modelship has no API keys. Anyone who can reach the API port can use it, so keep it on a trusted network or put an authenticating reverse proxy in front.
 
-## Troubleshooting: `unrecognized arguments` after updating to 0.12.0
+## Troubleshooting
 
-modelship 0.12.0 renamed the model flags. A container whose **Post Arguments** use the old ones exits with `mship start: error: unrecognized arguments: --loader …`. Updating the image doesn't change your saved Post Arguments, so edit the container → toggle **Advanced View** and put `model.` in front of every model setting, after the `--model` it belongs to:
-
-| Up to 0.11.0 | From 0.12.0 |
-| --- | --- |
-| `--loader llama_server` | `--model.loader llama_server` |
-| `--usecase generate` | `--model.usecase generate` |
-| `--num-gpus 1` | `--model.num-gpus 1` |
-| `--name qwen` | `--model.name qwen` |
-| `--llama-server-config.n-ctx 8192` | `--model.llama-server-config.n-ctx 8192` |
-| `--no-preflight` | `--model.preflight false`, on each model |
-
-`--model <ref>` and `--config <path>` are unchanged. If you added an `MSHIP_PREFLIGHT` variable, delete it: modelship no longer reads it. Set `preflight: false` on each model instead.
-
-## Troubleshooting: container exits with `usage: mship {bootstrap,start,join,deploy,stop,info}`
-
-The image's entrypoint is the `mship` CLI with no default subcommand, so the container needs `start` passed to it. All templates set this in **Post Arguments**:
-
-```
-start
-```
-
-Add your models to that line, see [Deploying models](#deploying-models). If you installed the template earlier, your saved container config (`/boot/config/plugins/dockerMan/templates-user/my-modelship-*.xml`) still has the old Post Arguments and won't pick up the change on its own. Edit the container → toggle **Advanced View** → set **Post Arguments** to `start`, followed by your models → Apply. This applies to `deploy …` (modelship up to v0.7.15) and to empty Post Arguments alike. With `deploy …` on a newer image the container logs `Waiting for a Ray node on this machine.`, serves nothing, and exits after 5 minutes with `no Ray cluster is running on this machine after 5 min`; `deploy` now only sends a model change to a server that is already running.
-
-## Troubleshooting: `llama-server provisioning failed: Permission denied`
-
-Earlier versions of the cuda and cpu templates set `-e MSHIP_UID=99 -e MSHIP_GID=100` in **Extra Parameters** and a `USER` variable. On modelship 0.7.15 that combination breaks the `llama_server` loader. Edit the container → toggle **Advanced View** → delete both `-e` flags from **Extra Parameters** and remove the `USER` variable → Apply. Model weights already in your cache are kept.
-
-## Troubleshooting: edits to the container "don't stick"
-
-If you edit the container in Unraid (add an env var, change the models.yaml path) and it looks like your change reverted — or a change you made earlier vanished when you changed something else — **check the running container before assuming the save failed.** The Unraid Docker **Edit** form caches aggressively and frequently shows stale values *after* you click Apply, even though the write already landed on disk (`/boot/config/plugins/dockerMan/templates-user/my-modelship-cuda.xml`) and on the live container.
-
-Ground truth is `docker inspect`, which reads the actual running process, not the GUI's cache:
+**Edits to the container "don't stick".** Unraid's Edit form often shows stale values after you click Apply, even though the change was saved. Check the running container instead:
 
 ```sh
 docker inspect modelship --format '{{range .Config.Env}}{{println .}}{{end}}'
 ```
 
-If that shows your new value, the edit worked — just hard-refresh the Edit page (**Ctrl+Shift+R**) or close and reopen the Docker tab to clear the stale form.
+If it shows your value, the edit worked: hard-refresh the page (Ctrl+Shift+R). If it doesn't, two things can revert a container:
 
-Two things that *do* cause genuine reverts, worth ruling out if `docker inspect` disagrees with what you set:
+- A container installed from a Community Applications "Private" template can have the source template merged back over your edits, which brings back variables you deleted. Reinstall it as plain Docker.
+- A leftover `my-*.xml` in `templates-user/` from an earlier install can shadow the container you're editing. Keep only the ones for containers that exist (`docker ps -a`). `templates-user/my-<name>.xml` is the live container's config; deleting it orphans the container.
 
-- **Installed via Community Applications "Private" templates?** With CA's update check enabled, CA can re-merge the source template back over your container — bringing back removed variables and default paths while keeping your custom additions (the tell-tale "the var I deleted came back, but my other edits stayed" pattern). If you hit this, reinstall as a plain Docker container ([Option A](#installing) above): a plain-docker container with an empty `<TemplateURL>` and no CA source has nothing that can silently rewrite your edits.
-- **Leftover `my-*.xml` files** in `templates-user/` from an earlier install can shadow the container you're editing. Keep only the `my-<name>.xml` for containers that actually exist (`docker ps -a`).
-
-Note: `community.applications/private/<repo>/*.xml` is an install-*from* source (a store listing); `templates-user/my-<name>.xml` is the live container's config (what Edit reads and writes). They are not interchangeable — deleting the `my-` file orphans the running container's config rather than "moving" it.
+**`unrecognized arguments: --loader …`.** Post Arguments from before modelship 0.12.0 use the old flags. Put `model.` in front of each model setting, after the `--model` it belongs to: `--loader` becomes `--model.loader`, `--num-gpus` becomes `--model.num-gpus`, and so on. `--no-preflight` becomes `--model.preflight false`.
 
 ## Icon
 
-All templates reference [`icon.png`](icon.png) in this repo. Unraid's Docker template `Icon` field doesn't render SVG (it falls back to a placeholder), so `icon.svg` is kept only as the source design and rasterized to `icon.png` for the templates.
+The templates use [`icon.png`](icon.png). Unraid doesn't render SVG icons, so `icon.svg` is only the source design.
 
 ## License
 
