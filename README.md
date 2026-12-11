@@ -66,6 +66,14 @@ models:
     num_gpus: 1   # GPU templates only
 ```
 
+**Secrets.** A config never holds a token. A model's MCP server names it as `authorization: {secret: ha_mcp_token}`, and the value goes in `secrets.yaml` in the **Config Folder** (`/mnt/user/appdata/modelship/config/secrets.yaml`), which the template's `MSHIP_SECRETS_FILE` already points at (modelship 0.13.0 or newer):
+
+```yaml
+ha_mcp_token: "<token>"
+```
+
+Quote a value YAML could read as a number. A secret added later needs no restart; a deploy naming one the file lacks fails with `unknown secret`. If you installed the template earlier, add the variable to your container yourself: `MSHIP_SECRETS_FILE=/modelship/config/secrets.yaml`.
+
 For GPU models (vLLM, Diffusers), multi-model stacks, and the full config reference, see [docs/model-configuration.md](https://github.com/modelship-ai/modelship/blob/main/docs/model-configuration.md) and the ready-made examples in [config/examples/](https://github.com/modelship-ai/modelship/tree/main/config/examples).
 
 ## `--shm-size` — read this before raising it
@@ -82,7 +90,7 @@ There's no universal "correct" number — it scales with your box's RAM and what
 This template keeps the Config surface intentionally small — enough to get a working single-container deployment without needing to understand Ray, state stores, or gateway replicas:
 
 - **Always visible**: API port, config folder (optional), model cache path, `HF_TOKEN`.
-- **Advanced**: metrics port + toggle, `MSHIP_LOG_LEVEL`, and (`modelship-cuda` only) `NVIDIA_VISIBLE_DEVICES`/`NVIDIA_DRIVER_CAPABILITIES`.
+- **Advanced**: metrics port + toggle, `MSHIP_LOG_LEVEL`, `MSHIP_SECRETS_FILE`, and (`modelship-cuda` only) `NVIDIA_VISIBLE_DEVICES`/`NVIDIA_DRIVER_CAPABILITIES`.
 - **Not exposed** (production/multi-node knobs that don't matter for a single Unraid container — defaults are fine, and you can still add any of these manually as extra Variables if you need them): gateway name/replicas/concurrency, state store, OpenTelemetry export, syslog log target/format, joining worker nodes, Ray session pruning, request body size limit, Ray head CPU/GPU pinning, Ray dashboard. The speech and image backends (sherpa-onnx for Kokoro TTS, whisper.cpp for speech-to-text, stable-diffusion.cpp) are built into every image and need no container-level config at all — your model config picks one per model.
 
 ## No authentication
