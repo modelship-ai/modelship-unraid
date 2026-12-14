@@ -37,7 +37,7 @@ start --model lmstudio-community/Qwen3-8B-GGUF:'*Q4_K_M.gguf' --model.loader lla
 - On `modelship-cuda` and `modelship-vulkan`, add `--model.num-gpus 1` to the end, or the model runs on the CPU.
 - Each `--model.<key>` flag sets a key of the model before it, at any depth, for example `--model.llama-server-config.n-ctx 8192`.
 - Repeat `--model`, each with its own flags, to run several models.
-- The weights download into the Model Cache on first start, so the first start is slow. Watch the container log.
+- The weights download into the Data folder on first start, so the first start is slow. Watch the container log.
 
 ### From a file
 
@@ -60,6 +60,12 @@ models:
 
 `--model` and `--config` can't be mixed. The full reference is [docs/model-configuration.md](https://github.com/modelship-ai/modelship/blob/main/docs/model-configuration.md), and [config/examples/](https://github.com/modelship-ai/modelship/tree/main/config/examples) has working files for every backend.
 
+## vLLM and Diffusers
+
+The images carry llama.cpp, stable-diffusion.cpp, whisper.cpp and sherpa-onnx. vLLM and Diffusers are installed when you ask for them: set `MSHIP_EXTRA_LOADERS` to `vllm`, `diffusers` (cuda only) or both, comma-separated. The first start downloads them into the Data folder, several GB for vLLM on cuda; later starts find them there and start at once. A loader stays installed when you take it out of the variable; delete its folder under `node-cache/envs/` in the Data folder to remove it.
+
+Two containers of the same template on different modelship versions must not share a Data folder: each would update the other's loaders to its own version.
+
 ## Secrets
 
 A config never holds a token. A model's MCP server refers to one by name, `authorization: {secret: ha_mcp_token}`, and the value goes in `secrets.yaml` in the Config Folder:
@@ -73,13 +79,18 @@ The template's `MSHIP_SECRETS_FILE` already points at that file. Quote a value t
 
 Needs modelship 0.13.0 or newer. If you installed the template before that, add the variable to your container yourself: `MSHIP_SECRETS_FILE=/modelship/config/secrets.yaml`.
 
+## Updating an older container
+
+Unraid doesn't apply a template's changes to a container you already have. A container installed before the Data folder existed has a **Model Cache** path at `/.cache`, which the image no longer reads. Edit the container: remove Model Cache, add a Path with container path `/data` and host path `/mnt/user/appdata/modelship`, and add a Variable `MSHIP_EXTRA_LOADERS` if you run vLLM or Diffusers. The weights you already have are in `/mnt/user/appdata/modelship/cache`, which the new path finds at `/data/cache`.
+
 ## Settings
 
 | Setting | Shown | What it does |
 | --- | --- | --- |
 | WebUI Port (8000) | always | The OpenAI-compatible API. |
 | Config Folder | always | Holds `models.yaml` and `secrets.yaml`. Optional. |
-| Model Cache | always | Downloaded weights. Keep it outside the container so they survive updates. |
+| Data | always | Downloaded weights (`cache/`), compiled kernels and the loaders `MSHIP_EXTRA_LOADERS` installs (`node-cache/`). Keep it outside the container so they survive updates. |
+| `MSHIP_EXTRA_LOADERS` | always | The loaders to install at start, see [vLLM and Diffusers](#vllm-and-diffusers). |
 | `HF_TOKEN` | always | Only for gated Hugging Face models. |
 | Metrics Port (8079), `MSHIP_METRICS` | advanced | Prometheus metrics. |
 | `MSHIP_LOG_LEVEL` | advanced | `TRACE`, `DEBUG`, `INFO` or `WARNING`. |
